@@ -1,0 +1,81 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # embisto 0.3.1 is a self-hosted link-preview API (an
+    # open-source Iframely alternative in Go): give it a URL and
+    # it returns a preview card (oEmbed, Open Graph, Twitter
+    # Cards, JSON-LD and plain HTML, merged field by field) as
+    # JSON, plain text, a self-contained HTML card, or via the
+    # Iframely-compatible /iframely and /oembed endpoints.
+    # Packaged unmodified from the official pantafive/embisto
+    # Docker Hub image, version-pinned 0.3.1 for amd64 and
+    # arm64 (verified from the Docker Hub API this run: amd64
+    # 75f952643622, 10,083,115 bytes; arm64 f82aff75842c,
+    # 9,068,574 bytes), not latest. Licence: MIT (upstream
+    # LICENSE bundled verbatim as upstream-LICENSE.txt).
+    # This package is not affiliated with or endorsed by the
+    # embisto project; the name is used only to identify the
+    # unmodified software.
+    # Single container. No external database: previews are
+    # cached in the process memory (128 MiB by default,
+    # EMBISTO_CACHE_MEMORY), Redis/Valkey is only an optional
+    # shared cache and is not configured here, so nothing is
+    # written to disk and a restart starts with an empty cache.
+    # Go single static binary on distroless:nonroot.
+    image: pantafive/embisto:0.3.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # API only: <NAS>:19218 (8080 inside the container, the
+    # only published port). WARNING: no login by design.
+    # The preview API has no authentication (upstream README:
+    # a public instance needs API keys and rate limits in front
+    # of it), so anyone who can reach port 19218 can ask this
+    # NAS to fetch any public URL: keep port 19218 on a
+    # trusted LAN only, never expose it directly to the
+    # internet, and reach it from outside only through a VPN
+    # (see the .lang). Plain HTTP.
+    ports:
+      - "19218:8080"
+    # Configuration by environment only; no credential is set
+    # here. EMBISTO_METRICS_ADDR is bound to 127.0.0.1:9090
+    # inside the container so the internal listener (/metrics,
+    # the purge DELETE /v1/preview and /debug, all without
+    # access control upstream) is unreachable from outside the
+    # container; port 9090 is never published. Thumbnails stay
+    # off (EMBISTO_IMAGE_KEY is unset): cards link pictures on
+    # their sites instead of proxying them. EMBISTO_PUBLIC_URL
+    # is unset: the OpenAPI document lists no public server
+    # address and thumbnails stay off, which is the safe
+    # default for a LAN-only install.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - EMBISTO_METRICS_ADDR=127.0.0.1:9090
+    # Non-root: the release image is built FROM
+    # gcr.io/distroless/static-debian12:nonroot and runs as
+    # uid/gid 65532 (nonroot:nonroot) by default (verified from
+    # the image config this run). This package runs as uid/gid
+    # 1000:1000 instead, which works with no root step: the
+    # binary only listens on the unprivileged port 8080 and
+    # writes nothing to disk (verified live: docker diff shows
+    # no file writes after boot and preview attempts), so no
+    # writable path is needed. A live non-root start could not
+    # be run on this VM (its container runtime maps uid 0 only:
+    # --user 1000:1000 fails in crun with setresgid EINVAL,
+    # same as the earlier Sortarr and parse-dmarc checks), so
+    # the evidence is the image config plus the no-write
+    # observation, and the live boot check below ran as root on
+    # this VM only.
+    user: "1000:1000"
+    # No healthcheck key: the distroless image ships no shell,
+    # curl or wget and the binary has no probe mode, so no
+    # in-container probe can exist. The API does serve
+    # /healthz (verified live: 200 {"status":"ok","version":
+    # "0.3.1"}), but nothing inside the container can call it.
+    # Service start is verified by the live boot check instead
+    # (see AppSpec healthcheck_exemption and the research file).
+
+x-app-meta:
+  web:
+    port: 19218
+    protocol: http
